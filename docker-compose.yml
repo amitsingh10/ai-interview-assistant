@@ -1,0 +1,69 @@
+services:
+  whisper-service:
+    build: ./01_Audio_Capture_and_Transcription/whisper_service
+    container_name: whisper_transcriber
+    ports:
+      - "8001:8001"
+    environment:
+      WHISPER_MODEL: ${WHISPER_MODEL:-base}
+      WHISPER_DEVICE: ${WHISPER_DEVICE:-cpu}
+      WHISPER_COMPUTE_TYPE: ${WHISPER_COMPUTE_TYPE:-int8}
+      EVALUATOR_URL: http://llm-evaluator:8002/process
+    volumes:
+      - whisper_cache:/root/.cache/huggingface
+    depends_on:
+      llm-evaluator:
+        condition: service_healthy
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    networks: [interview_net]
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    restart: unless-stopped
+
+  llm-evaluator:
+    build: ./02_LLM_Prompts_and_Evaluation
+    container_name: llm_evaluator
+    ports:
+      - "8002:8002"
+    environment:
+      LLM_PROVIDER: ${LLM_PROVIDER:-ollama}
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-4o-mini}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      GEMINI_MODEL: ${GEMINI_MODEL:-gemini-1.5-flash}
+      HUGGINGFACE_API_KEY: ${HUGGINGFACE_API_KEY:-}
+      HUGGINGFACE_MODEL: ${HUGGINGFACE_MODEL:-mistralai/Mistral-7B-Instruct-v0.3}
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    networks: [interview_net]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8002/health')"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+    restart: unless-stopped
+
+  frontend-dashboard:
+    build: ./03_Frontend_Live_Dashboard
+    container_name: live_dashboard
+    ports:
+      - "3000:80"
+    depends_on:
+      llm-evaluator:
+        condition: service_healthy
+    networks: [interview_net]
+    restart: unless-stopped
+
+volumes:
+  whisper_cache:
+
+networks:
+  interview_net:
+    driver: bridge
